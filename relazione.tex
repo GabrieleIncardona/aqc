@@ -1,0 +1,99 @@
+\documentclass[11pt]{article}
+
+\usepackage[italian]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{geometry}
+\usepackage{hyperref}
+
+\geometry{margin=2.7cm}
+
+\title{Simulazione distribuita di un codice di superficie con stima di fase iterativa (IQPE)}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Obiettivo del progetto}
+
+Il progetto implementa, tramite \textbf{SquidASM} e \textbf{NetSquid}, la simulazione di un codice di superficie (\emph{surface code}) distribuito su pi\`u nodi di calcolo quantistico collegati in rete. Ogni nodo gestisce una porzione della griglia globale di qubit ed esegue localmente l'estrazione delle sindromi; un nodo \emph{coordinatore} centralizza le informazioni e calcola le correzioni globali.
+
+Oltre alla protezione QEC della griglia, il sistema esegue un esperimento di \textbf{Iterative Quantum Phase Estimation (IQPE)}, per studiare come la probabilit\`a di errore fisico e la correzione d'errore influenzino la stima di una fase nota a priori ($\varphi = 0.25$). L'aspetto centrale del progetto \`e che IQPE non legge un qubit fisico isolato, ma il \textbf{valore logico} codificato dalla griglia stessa: \`e quindi la QEC del codice di superficie a proteggere direttamente la grandezza che IQPE sta stimando.
+
+Il codice \`e diviso in quattro file principali, ciascuno con una responsabilit\`a precisa: \texttt{surface\_code.py} (layout), \texttt{dis\_surface\_mesure.py} (nodo di calcolo), \texttt{coordinator.py} (decoder globale) e \texttt{main.py} (orchestrazione della simulazione).
+
+\section{\texttt{surface\_code.py} --- Il layout del codice}
+
+La classe \texttt{SurfaceLayout} definisce la griglia globale di qubit (dimensione \texttt{global\_size} $\times$ \texttt{global\_size}) e la suddivide in sotto-griglie quadrate, una per ciascun nodo del cluster (\texttt{nodes\_per\_side}$^2$ nodi in totale).
+
+A ogni posizione $(r,c)$ della griglia viene assegnato un ruolo, secondo uno schema a scacchiera tipico dei codici di superficie:
+\begin{itemize}
+  \item $r+c$ pari $\Rightarrow$ \textbf{pQ}: qubit di dato;
+  \item $r+c$ dispari $\Rightarrow$ \textbf{xQ} o \textbf{zQ}: qubit ancilla, rispettivamente per gli stabilizzatori $X$ e $Z$, distinti in base alla parit\`a della riga.
+\end{itemize}
+
+Gli stabilizzatori $Z$ (ancille \texttt{zQ}) rilevano errori $X$ sui qubit di dato vicini; gli stabilizzatori $X$ (ancille \texttt{xQ}) rilevano errori $Z$. Questa classe espone inoltre il metodo \texttt{get\_subgrid\_for\_node}, che restituisce per ciascun nodo la propria porzione di griglia con le posizioni globali corrispondenti --- informazione necessaria per ricostruire, a fine simulazione, il sistema di parit\`a globale.
+
+\section{\texttt{dis\_surface\_mesure.py} --- Il nodo di calcolo}
+
+La classe \texttt{ClusterNodeProgram} \`e il programma eseguito da ciascun nodo del cluster. Le sue responsabilit\`a principali sono: preparazione dei qubit, estrazione delle sindromi (locale e ai confini), decodifica locale, e il kickback di fase IQPE letto direttamente dalla griglia.
+
+\subsection{Preparazione dei qubit e operatori logici}
+
+I qubit di dato vengono inizializzati nello stato $|0\rangle$ e poi portati nello stato logico $|1_L\rangle$ applicando una stringa logica-$X$: per lo schema a scacchiera usato in \texttt{surface\_code.py}, l'operatore logico-$X$ \`e la colonna 0 della griglia (verificabile a mano: commuta con tutti gli stabilizzatori $Z$ e $X$, come deve fare un vero operatore logico), mentre il suo duale, logico-$Z$, \`e la riga 0. Solo i nodi che possiedono quella colonna applicano il gate $X$.
+
+Prima di iniziare IQPE viene eseguito un \textbf{round di calibrazione}: una misura "pulita" (senza rumore) di tutti gli stabilizzatori, necessaria perch\'e lo stato prodotto appena preparato non \`e ancora un autostato degli stabilizzatori $X$. Questo assesta la griglia su una codeword ben definita, senza alterare l'autovalore di $Z_L$ (che, essendo un operatore logico, commuta per costruzione con tutto ci\`o che viene misurato in questo round).
+
+\subsection{Estrazione delle sindromi}
+
+Per ogni round, ciascun nodo misura gli stabilizzatori $Z$ e poi $X$ localmente: alloca un'ancilla per ciascuna posizione del proprio ruolo, esegue i CNOT con i qubit di dato adiacenti e la misura. Per ottenere robustezza contro errori di misura (\emph{spacetime decoding}), la procedura viene ripetuta su \texttt{NUM\_ROUNDS} = 2 round consecutivi e la sindrome finale \`e lo XOR tra i due round: in assenza di errori reali, eventuali esiti casuali del primo round vengono cos\`i annullati.
+
+Per gli stabilizzatori che attraversano il confine tra due nodi, viene usato il \textbf{protocollo TeleGate} (Cat-Entanglement / Cat-Disentanglement): i due nodi coinvolti condividono una coppia EPR e simulano un CNOT non-locale scambiandosi due bit classici, con le opportune correzioni di sottoprodotto (byproduct).
+
+Durante il secondo round viene eventualmente iniettato il rumore fisico scelto da riga di comando (\texttt{identity}, \texttt{hadamard}, \texttt{initialization}, \texttt{readout}, \texttt{cnot}, oppure \texttt{all}), con probabilit\`a \texttt{NOISE\_PROBABILITY} indipendente per ciascun qubit/gate coinvolto.
+
+\subsection{Decodifica locale: BP e compressione SVD}
+
+Ogni nodo costruisce localmente le matrici di parit\`a $H_X$ e $H_Z$ a partire dai propri qubit e dalle sindromi raccolte, e tenta prima una decodifica con \textbf{Belief Propagation} (Min-Sum scalato) su GF(2). Se la sindrome residua non \`e nulla, il nodo calcola la decomposizione ai valori singolari (SVD) della matrice $H$ e trasmette al coordinatore solo le componenti che spiegano una frazione configurabile dell'energia totale (\texttt{ENERGY\_THRESHOLD} = 98\%), riducendo cos\`i il volume di dati scambiati con il coordinatore.
+
+\subsection{Il kickback di fase contro il valore logico}
+
+Un singolo qubit fisico della griglia non ha un valore definito: in un codice topologico solo gli \textbf{operatori logici} (stringhe non locali di Pauli) hanno un autovalore definito sulla codeword. Per questo IQPE non legge un qubit isolato, ma l'operatore logico $Z_L$ (prodotto delle $Z$ sulla riga 0): essendo un operatore logico, $Z_L$ commuta per costruzione con tutti gli stabilizzatori, e quindi pu\`o essere letto senza disturbare la griglia --- a differenza di una singola misura di stabilizzatore, che disturba i qubit fisici coinvolti se lo stato non \`e gi\`a una codeword.
+
+Solo il nodo $(0,0)$ esegue IQPE. Per ciascuno dei tre bit di fase da stimare:
+\begin{enumerate}
+  \item si alloca un'ancilla IQPE in $|+\rangle$ e si applica la rotazione di feedback dovuta ai bit gi\`a misurati;
+  \item si estrae la parit\`a di $Z_L$ su un'ancilla ausiliaria fresca $p=|0\rangle$, tramite CNOT con ciascun dato della riga 0 come \emph{controllo} (stessa direzione, non distruttiva, gi\`a usata per gli stabilizzatori $Z$): $p$ finisce per contenere l'autovalore di $Z_L$ senza che la griglia venga disturbata;
+  \item si applica il consueto gate controllato-$R_z(\theta)$ tra l'ancilla IQPE e $p$ (decomposizione a "sandwich" con due CNOT e due rotazioni $R_z$), poi si \emph{disfa} l'estrazione di parit\`a (stesse CNOT) per lasciare la griglia esattamente come prima;
+  \item si misura l'ancilla IQPE in base $X$, ottenendo il bit di fase.
+\end{enumerate}
+
+Il round di QEC della griglia (estrazione sindromi + decodifica BP/SVD/OSD, descritto sopra) viene eseguito subito dopo, esattamente come per la sola dimostrazione QEC: se un errore fisico flippa un dato della riga 0 e non viene corretto, la parit\`a di $Z_L$ cambia e il kickback successivo legge un valore sbagliato. \`E proprio questo il punto di collaborazione tra i due sistemi: la correzione d'errore del codice di superficie protegge direttamente la grandezza che IQPE misura.
+
+\section{\texttt{coordinator.py} --- Il decoder globale}
+
+Il \texttt{CoordinatorProgram} centralizza l'informazione di tutti i nodi. Per ciascuno dei \texttt{num\_bits\_fase} round:
+\begin{enumerate}
+  \item riceve i payload SVD-compressi (separatamente per errori $X$ e $Z$) da ogni nodo;
+  \item assembla una matrice di parit\`a globale a blocchi diagonali, unendo i contributi dei soli nodi "attivi" (sindrome non risolta dalla BP locale);
+  \item esegue un \textbf{Ordered Statistics Decoding (OSD)} su GF(2): ordina le colonne per affidabilit\`a (in base al log-likelihood ratio), porta la matrice in forma a gradini ed esplora le combinazioni delle colonne meno affidabili per minimizzare il costo pesato dell'errore stimato;
+  \item retroproietta l'errore globale stimato sulle correzioni locali di ciascun nodo (tramite le matrici $V_k$ ricevute) e le rispedisce, unendole alle correzioni gi\`a trovate dalla BP locale.
+\end{enumerate}
+
+Al termine dei round, il coordinatore raccoglie i bit di fase IQPE dal nodo $(0,0)$ e calcola la stima
+\[
+\hat\varphi = \sum_{i=0}^{n-1} \frac{b_i}{2^{i+1}}, \qquad b_0 = \text{bit pi\`u significativo},
+\]
+oltre ad aggregare il numero totale di CNOT eseguiti e il tempo massimo di decodifica tra i nodi.
+
+\section{\texttt{main.py} --- Orchestrazione della simulazione}
+
+Il punto di ingresso configura la rete (topologia a grafo completo, in modo che ogni nodo possa comunicare direttamente con ogni altro), crea il \texttt{SurfaceLayout}, istanzia un \texttt{ClusterNodeProgram} per ciascun nodo e il \texttt{CoordinatorProgram}, e lancia la simulazione per un numero configurabile di run indipendenti (default 100). Il tipo di errore e la sua probabilit\`a sono passati da riga di comando (\texttt{-{}-error}, \texttt{-{}-prob}). Al termine, lo script aggrega gli esiti di parit\`a logica restituiti da ogni run e stampa l'accuratezza complessiva della simulazione.
+
+\section{Conclusioni}
+
+Il progetto integra tre componenti che collaborano sulla stessa grandezza fisica: un codice correttore topologico (il codice di superficie, con estrazione delle sindromi distribuita e decodifica gerarchica BP+SVD+OSD), un protocollo di comunicazione quantistica non-locale (TeleGate su coppie EPR) e un algoritmo di stima di fase (IQPE) che legge il valore logico protetto dalla griglia. Errori fisici iniettati sui dati corrompono $Z_L$; la QEC del codice di superficie cerca di correggerli prima del kickback successivo; il risultato finale, la fase stimata $\hat\varphi$, \`e quindi una misura end-to-end di quanto bene la correzione d'errore distribuita protegga effettivamente l'informazione quantistica codificata.
+
+\end{document}

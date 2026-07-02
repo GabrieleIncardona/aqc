@@ -1,0 +1,48 @@
+Running Distributed Surface Code simulation...
+Global grid   : 5x5 qubits
+Cluster nodes : 4 nodes 
+Decoder       : local SVD compression + global OSD at coordinator
+[(0, 0)] --- Elaborazione Bit di Fase 2 ---
+[(0, 1)] --- Elaborazione Bit di Fase 2 ---
+[(1, 0)] --- Elaborazione Bit di Fase 2 ---
+[(1, 1)] --- Elaborazione Bit di Fase 2 ---
+[(0, 0)] initialization error: simulating by flipping all ancilla measurements in round 2.
+[(0, 0)] CNOT error: simulating by applying a random X error to the target of each CNOT with probability 0.001.
+[(0, 0)] Noise: none
+[(0, 0)] readout error: simulating by flipping all ancilla measurements in round 2 with probability 0.001.
+[(1, 0)] initialization error: simulating by flipping all ancilla measurements in round 2.
+[(1, 0)] CNOT error: simulating by applying a random X error to the target of each CNOT with probability 0.001.
+[(1, 0)] Noise: none
+[(1, 0)] readout error: simulating by flipping all ancilla measurements in round 2 with probability 0.001.
+[(0, 1)] initialization error: simulating by flipping all ancilla measurements in round 2.
+[(0, 1)] CNOT error: simulating by applying a random X error to the target of each CNOT with probability 0.001.
+[(0, 1)] Noise: none
+[(0, 1)] readout error: simulating by flipping all ancilla measurements in round 2 with probability 0.001.
+[(1, 1)] initialization error: simulating by flipping all ancilla measurements in round 2.
+[(1, 1)] CNOT error: simulating by applying a random X error to the target of each CNOT with probability 0.001.
+[(1, 1)] Noise: none
+[(1, 1)] readout error: simulating by flipping all ancilla measurements in round 2 with probability 0.001.
+[(1, 1)] Local SVD (X): k=2/5 (100.00% energy retained)
+
+[coordinator] X-errors: active=[[1, 1]] (syndromes len=[2]), inactive=[[0, 0], [0, 1], [1, 0]] (bp_corr=[0, 0, 0])
+
+[coordinator] Z-errors: active=[] (syndromes len=[]), inactive=[[0, 0], [0, 1], [1, 0], [1, 1]] (bp_corr=[0, 0, 1, 0])
+[(0, 0)] initialization error: simulating by flipping all ancilla measurements in round 2.
+[(0, 0)] CNOT error: simulating by applying a random X error to the target of each CNOT with probability 0.001.
+[(0, 0)] Noise: none
+[(0, 0)] readout error: simulating by flipping all ancilla measurements in round 2 with probability 0.001.
+[(1, 0)] initialization error: simulating by flipping all ancilla measurements in round 2.
+[(1, 0)] CNOT error: simulating by applying a random X error to the target of each CNOT with probability 0.001.
+[(1, 0)] Noise: none
+[(1, 0)] readout error: simulating by flipping all ancilla measurements in round 2 with probability 0.001.
+[(0, 1)] initialization error: simulating by flipping all ancilla measurements in round 2.
+[(0, 1)] CNOT error: simulating by applying a random X error to the target of each CNOT with probability 0.001.
+[(0, 1)] Noise: none
+[(0, 1)] readout error: simulating by flipping all ancilla measurements in round 2 with probability 0.001.
+[(1, 1)] initialization error: simulating by flipping all ancilla measurements in round 2.
+[(1, 1)] CNOT error: simulating by applying a random X error to the target of each CNOT with probability 0.001.
+[(1, 1)] Noise: none
+[(1, 1)] readout error: simulating by flipping all ancilla measurements in round 2 with probability 0.001.
+[(0, 0)] Local SVD (Z): k=1/2 (100.00% energy retained)
+
+Error: unsupported operand type(s) for ^=: 'int' and 'dict'
